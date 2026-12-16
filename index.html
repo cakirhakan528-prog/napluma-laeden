@@ -238,8 +238,13 @@ $("live").onclick = async () => {
   $("liveMsg").textContent = "Suche läuft, das kann eine Minute dauern …";
   const q = `[out:json][timeout:60];area["name"="${name}"]["boundary"="administrative"]->.a;(nwr(area.a)["shop"~"^(hairdresser|beauty|florist|bakery|clothes|mobile_phone|jewelry)$"]["name"];nwr(area.a)["amenity"~"^(fast_food|cafe|restaurant)$"]["name"];);out center tags;`;
   try{
-    const res = await fetch("https://overpass-api.de/api/interpreter", {method:"POST", body:new URLSearchParams({data:q})});
-    if(!res.ok) throw new Error(res.status);
+    let res;
+    for(let attempt = 0; attempt < 3; attempt++){  // der freie Kartenserver ist oft kurz überlastet
+      if(attempt){$("liveMsg").textContent = "Kartenserver ist voll, ich versuche es nochmal …"; await new Promise(r => setTimeout(r, 10000))}
+      res = await fetch("https://overpass-api.de/api/interpreter", {method:"POST", body:new URLSearchParams({data:q})}).catch(() => null);
+      if(res?.ok) break;
+    }
+    if(!res?.ok) throw new Error();
     const found = (await res.json()).elements.map(e => {
       const t = e.tags || {}, get = k => t[k] || t["contact:" + k] || "";
       return {id:e.type + e.id, name:t.name, kind:TYPES[t.shop] || TYPES[t.amenity], brand:t.brand, city:name,
@@ -249,7 +254,7 @@ $("live").onclick = async () => {
     if(!found.length){$("liveMsg").textContent = "Nichts gefunden. Stimmt der Ortsname?"; return}
     DATA.places[name] = found; NAMES.push(name); found.forEach(s => {if(!EVERY.some(x => x.id === s.id)) EVERY.push(s)});
     $("liveMsg").textContent = ""; $("place").onchange();
-  }catch{$("liveMsg").textContent = "Online-Suche ging hier nicht. Im Claude-Link ist sie gesperrt."}
+  }catch{$("liveMsg").textContent = location.hostname.endsWith("github.io") ? "Kartenserver gerade überlastet. Probier es in ein paar Minuten nochmal." : "Im Claude-Link ist die Online-Suche gesperrt."}
 };
 $("place").onfocus = () => $("place").select();
 chips($("kinds"), [["","Alle Arten"], ...[...new Set(EVERY.map(s => s.kind))].sort().map(k => [k, `${ICONS[k]?.[0] || ""} ${k}`])], () => kind, v => kind = v);
